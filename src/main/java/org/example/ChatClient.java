@@ -1,28 +1,35 @@
 package org.example;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.PrintWriter;
+import java.io.*;
 import java.net.Socket;
+import java.net.SocketException;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class ChatClient {
     private static final ConfigReader reader = ConfigReader.getInstance();
     private static final Object usersLock = new Object();
     private static List<String> latestUsers = new ArrayList<>();
     private static boolean usersUpdated = false;
+    private static final AtomicBoolean closing = new AtomicBoolean(false);
 
     public static void main(String[] args) {
         String host = reader.getHost();
         int port = reader.getPort();
 
-        try (Socket socket = new Socket(host, port);
-             BufferedReader consoleReader = new BufferedReader(new InputStreamReader(System.in));
-             PrintWriter writer = new PrintWriter(socket.getOutputStream(), true);
-             BufferedReader serverReader = new BufferedReader(new InputStreamReader(socket.getInputStream()))) {
+        Socket socket = null;
+        BufferedReader consoleReader = null;
+        PrintWriter writer = null;
+        BufferedReader serverReader = null;
+        Thread listenerThread = null;
+
+        try {
+            socket = new Socket(host, port);
+            consoleReader = new BufferedReader(new InputStreamReader(System.in));
+            writer = new PrintWriter(socket.getOutputStream(), true);
+            serverReader = new BufferedReader(new InputStreamReader(socket.getInputStream()));
 
             System.out.println("Connected to the chat server (" + host + ":" + port + ")");
 
@@ -41,10 +48,13 @@ public class ChatClient {
             username = username.trim();
             writer.println(username);
 
-            Thread listenerThread = new Thread(() -> {
+            final Socket activeSocket = socket;
+            final BufferedReader activeServerReader = serverReader;
+
+            listenerThread = new Thread(() -> {
                 try {
                     String serverMessage;
-                    while ((serverMessage = serverReader.readLine()) != null) {
+                    while (!closing.get() && (serverMessage = activeServerReader.readLine()) != null) {
                         if (serverMessage.startsWith("USERS|")) {
                             String rawList = serverMessage.substring("USERS|".length());
                             List<String> parsed = new ArrayList<>();
@@ -65,8 +75,12 @@ public class ChatClient {
                             System.out.println(serverMessage);
                         }
                     }
+                } catch (SocketException ex) {
+                    if (!closing.get() && !activeSocket.isClosed()) {
+                        System.out.println("Connection closed: " + ex.getMessage());
+                    }
                 } catch (IOException ex) {
-                    if (!socket.isClosed()) {
+                    if (!closing.get() && !activeSocket.isClosed()) {
                         System.out.println("Connection lost: " + ex.getMessage());
                     }
                 } finally {
@@ -87,6 +101,7 @@ public class ChatClient {
 
                 String choice = consoleReader.readLine();
                 if (choice == null || "exit".equalsIgnoreCase(choice.trim())) {
+                    closing.set(true);
                     writer.println("exit");
                     break;
                 }
@@ -134,7 +149,41 @@ public class ChatClient {
         } catch (UnknownHostException ex) {
             System.out.println("Server not found: " + ex.getMessage());
         } catch (IOException ex) {
-            System.out.println("I/O error: " + ex.getMessage());
+            if (!closing.get()) {
+                System.out.println("I/O error: " + ex.getMessage());
+            }
+        } finally {
+            closing.set(true);
+            closeQuietly(writer);
+            closeQuietly(serverReader);
+            closeSocketQuietly(socket);
+            if (listenerThread != null && listenerThread.isAlive()) {
+                listenerThread.interrupt();
+                try {
+                    listenerThread.join(1000);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            System.out.println("Disconnected.");
+        }
+    }
+
+    private static void closeQuietly(Closeable closeable) {
+        if (closeable != null) {
+            try {
+                closeable.close();
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    private static void closeSocketQuietly(Socket socket) {
+        if (socket != null && !socket.isClosed()) {
+            try {
+                socket.close();
+            } catch (IOException ignored) {
+            }
         }
     }
 
