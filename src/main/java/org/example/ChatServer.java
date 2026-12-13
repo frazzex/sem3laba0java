@@ -11,8 +11,10 @@ import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 public class ChatServer {
     private static final ConfigReader configReader = ConfigReader.getInstance();
@@ -39,29 +41,25 @@ public class ChatServer {
         }
     }
 
-    static void registerClient(ClientHandler handler) {
-        clientHandlers.add(handler);
-    }
-
     static void removeClient(ClientHandler handler) {
         clientHandlers.remove(handler);
     }
 
-    static void broadcast(String message, ClientHandler excludeUser) {
-        for (ClientHandler handler : clientHandlers) {
-            if (handler != excludeUser) {
-                handler.sendMessage(message);
-            }
-        }
+    static List<String> getConnectedUsernames(ClientHandler excludeUser) {
+        return clientHandlers.stream()
+                .filter(handler -> handler != excludeUser && handler.getUsername() != null)
+                .map(ClientHandler::getUsername)
+                .collect(Collectors.toList());
     }
 
-    static void sendMessageToUser(String message, String username) {
+    static boolean sendMessageToUser(String message, String targetUsername) {
         for (ClientHandler handler : clientHandlers) {
-            if (username != null && username.equals(handler.getUsername())) {
+            if (targetUsername != null && targetUsername.equals(handler.getUsername())) {
                 handler.sendMessage(message);
-                return;
+                return true;
             }
         }
+        return false;
     }
 }
 
@@ -92,15 +90,25 @@ class ClientHandler extends Thread {
                 return;
             }
 
+            this.username = username.trim();
             logger.info("Client '{}' registered from {}", username, socket.getRemoteSocketAddress());
 
             String text;
             while ((text = reader.readLine()) != null) {
-                if (text.equalsIgnoreCase("exit")) {
+                if ("exit".equalsIgnoreCase(text.trim())) {
                     logger.info("Client '{}' requested disconnect", username);
                     break;
                 }
-                logger.info("Received raw line from '{}': {}", username, text);
+
+                if ("GET_USERS".equals(text)) {
+                    List<String> users = ChatServer.getConnectedUsernames(this);
+                    sendMessage("USERS|" + String.join(",", users));
+                    continue;
+                }
+
+                if (text.startsWith("PRIVATE|")) {
+                    handlePrivateMessage(text);
+                }
             }
         } catch (IOException ex) {
             logger.error("Error handling client '{}': {}", username, ex.getMessage(), ex);
@@ -108,6 +116,34 @@ class ClientHandler extends Thread {
             ChatServer.removeClient(this);
             closeQuietly();
             logger.info("Client '{}' disconnected. Active clients: {}", username, ChatServer.clientHandlers.size());
+        }
+    }
+
+    private void handlePrivateMessage(String rawMessage) {
+        String withoutPrefix = rawMessage.substring("PRIVATE|".length());
+        int separatorIndex = withoutPrefix.indexOf('|');
+        if (separatorIndex <= 0) {
+            logger.warn("Invalid private message format from '{}': {}", username, rawMessage);
+            sendMessage("Invalid private message format.");
+            return;
+        }
+
+        String recipient = withoutPrefix.substring(0, separatorIndex).trim();
+        String payload = withoutPrefix.substring(separatorIndex + 1);
+
+        if (recipient.isEmpty() || payload.isBlank()) {
+            logger.warn("Empty recipient or message text from '{}'", username);
+            sendMessage("Recipient and message text must not be empty.");
+            return;
+        }
+
+        logger.info("Private message from='{}' to='{}' text='{}'", username, recipient, payload);
+        String formatted = "[" + username + " -> " + recipient + "]: " + payload;
+
+        boolean sent = ChatServer.sendMessageToUser(formatted, recipient);
+        if (!sent) {
+            logger.warn("Recipient '{}' not found for private message from '{}'", recipient, username);
+            sendMessage("User '" + recipient + "' is not connected.");
         }
     }
 
