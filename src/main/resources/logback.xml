@@ -1,5 +1,4 @@
 <configuration>
-    <!-- Console Appender for DEBUG and INFO -->
     <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
             <pattern>%d{yyyy-MM-dd HH:mm:ss} %-5level %logger{36} - %msg%n</pattern>
@@ -9,7 +8,6 @@
         </filter>
     </appender>
 
-    <!-- Rolling File Appender for WARN and ERROR -->
     <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
         <file>logs/app.log</file>
         <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
@@ -24,7 +22,6 @@
         </filter>
     </appender>
 
-    <!-- Logger configuration -->
     <root level="DEBUG">
         <appender-ref ref="CONSOLE" />
         <appender-ref ref="FILE" />

@@ -129,7 +129,11 @@ class ClientHandler extends Thread {
 
                 if (text.startsWith("BROADCAST|")) {
                     handleBroadcastMessage(text);
+                    continue;
                 }
+
+                logger.warn("Unknown command from '{}': {}", username, text);
+                sendMessage("Unknown command.");
             }
         } catch (IOException ex) {
             logger.error("Error handling client '{}': {}", username, ex.getMessage(), ex);
@@ -140,6 +144,10 @@ class ClientHandler extends Thread {
         }
     }
 
+    private void logIncomingMessage(String sender, String recipient, String text) {
+        logger.info("Incoming message | sender: {} | recipient: {} | text: {}", sender, recipient, text);
+    }
+
     private void handleBroadcastMessage(String rawMessage) {
         String payload = rawMessage.substring("BROADCAST|".length());
         if (payload.isBlank()) {
@@ -148,7 +156,7 @@ class ClientHandler extends Thread {
             return;
         }
 
-        logger.info("Broadcast message from='{}' to='ALL' text='{}'", username, payload);
+        logIncomingMessage(username, "ALL", payload);
         String formatted = ChatServer.formatBroadcastMessage(username, payload);
         ChatServer.broadcast(formatted);
     }
@@ -171,7 +179,7 @@ class ClientHandler extends Thread {
             return;
         }
 
-        logger.info("Private message from='{}' to='{}' text='{}'", username, recipient, payload);
+        logIncomingMessage(username, recipient, payload);
         String formatted = ChatServer.formatPrivateMessage(username, recipient, payload);
 
         boolean sent = ChatServer.sendMessageToUser(formatted, recipient);
