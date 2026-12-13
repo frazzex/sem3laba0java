@@ -52,6 +52,14 @@ public class ChatServer {
                 .collect(Collectors.toList());
     }
 
+    static void broadcast(String message) {
+        for (ClientHandler handler : clientHandlers) {
+            if (handler.getUsername() != null) {
+                handler.sendMessage(message);
+            }
+        }
+    }
+
     static boolean sendMessageToUser(String message, String targetUsername) {
         for (ClientHandler handler : clientHandlers) {
             if (targetUsername != null && targetUsername.equals(handler.getUsername())) {
@@ -108,6 +116,11 @@ class ClientHandler extends Thread {
 
                 if (text.startsWith("PRIVATE|")) {
                     handlePrivateMessage(text);
+                    continue;
+                }
+
+                if (text.startsWith("BROADCAST|")) {
+                    handleBroadcastMessage(text);
                 }
             }
         } catch (IOException ex) {
@@ -117,6 +130,18 @@ class ClientHandler extends Thread {
             closeQuietly();
             logger.info("Client '{}' disconnected. Active clients: {}", username, ChatServer.clientHandlers.size());
         }
+    }
+
+    private void handleBroadcastMessage(String rawMessage) {
+        String payload = rawMessage.substring("BROADCAST|".length());
+        if (payload.isBlank()) {
+            logger.warn("Empty broadcast message from '{}'", username);
+            sendMessage("Broadcast message text must not be empty.");
+            return;
+        }
+
+        logger.info("Broadcast message from='{}' to='ALL' text='{}'", username, payload);
+        ChatServer.broadcast("[" + username + " -> ALL]: " + payload);
     }
 
     private void handlePrivateMessage(String rawMessage) {

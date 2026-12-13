@@ -81,6 +81,7 @@ public class ChatClient {
 
             while (true) {
                 System.out.println("\n1 - Send private message");
+                System.out.println("2 - Send broadcast message");
                 System.out.println("exit - Quit");
                 System.out.print("> ");
 
@@ -90,35 +91,44 @@ public class ChatClient {
                     break;
                 }
 
-                if (!"1".equals(choice.trim())) {
+                String trimmedChoice = choice.trim();
+                if ("1".equals(trimmedChoice)) {
+                    List<String> users = requestUsersList(writer);
+                    if (users.isEmpty()) {
+                        System.out.println("No other connected users.");
+                        continue;
+                    }
+
+                    System.out.println("Connected users:");
+                    for (int i = 0; i < users.size(); i++) {
+                        System.out.println((i + 1) + ". " + users.get(i));
+                    }
+
+                    String recipient = chooseRecipient(consoleReader, users);
+                    if (recipient == null) {
+                        continue;
+                    }
+
+                    System.out.print("Message text: ");
+                    String text = consoleReader.readLine();
+                    if (text == null || text.isBlank()) {
+                        System.out.println("Message text cannot be empty.");
+                        continue;
+                    }
+
+                    writer.println("PRIVATE|" + recipient + "|" + text);
+                } else if ("2".equals(trimmedChoice)) {
+                    System.out.print("Broadcast message text: ");
+                    String text = consoleReader.readLine();
+                    if (text == null || text.isBlank()) {
+                        System.out.println("Message text cannot be empty.");
+                        continue;
+                    }
+
+                    writer.println("BROADCAST|" + text);
+                } else {
                     System.out.println("Invalid choice.");
-                    continue;
                 }
-
-                List<String> users = requestUsersList(writer);
-                if (users.isEmpty()) {
-                    System.out.println("No other connected users.");
-                    continue;
-                }
-
-                System.out.println("Connected users:");
-                for (int i = 0; i < users.size(); i++) {
-                    System.out.println((i + 1) + ". " + users.get(i));
-                }
-
-                String recipient = chooseRecipient(consoleReader, users);
-                if (recipient == null) {
-                    continue;
-                }
-
-                System.out.print("Message text: ");
-                String text = consoleReader.readLine();
-                if (text == null || text.isBlank()) {
-                    System.out.println("Message text cannot be empty.");
-                    continue;
-                }
-
-                writer.println("PRIVATE|" + recipient + "|" + text);
             }
 
         } catch (UnknownHostException ex) {
