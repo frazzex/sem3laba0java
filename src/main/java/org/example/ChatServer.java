@@ -69,6 +69,14 @@ public class ChatServer {
         }
         return false;
     }
+
+    static String formatPrivateMessage(String sender, String recipient, String text) {
+        return "[" + sender + " -> " + recipient + "]: " + text;
+    }
+
+    static String formatBroadcastMessage(String sender, String text) {
+        return "[" + sender + " -> ALL]: " + text;
+    }
 }
 
 class ClientHandler extends Thread {
@@ -141,7 +149,8 @@ class ClientHandler extends Thread {
         }
 
         logger.info("Broadcast message from='{}' to='ALL' text='{}'", username, payload);
-        ChatServer.broadcast("[" + username + " -> ALL]: " + payload);
+        String formatted = ChatServer.formatBroadcastMessage(username, payload);
+        ChatServer.broadcast(formatted);
     }
 
     private void handlePrivateMessage(String rawMessage) {
@@ -163,12 +172,17 @@ class ClientHandler extends Thread {
         }
 
         logger.info("Private message from='{}' to='{}' text='{}'", username, recipient, payload);
-        String formatted = "[" + username + " -> " + recipient + "]: " + payload;
+        String formatted = ChatServer.formatPrivateMessage(username, recipient, payload);
 
         boolean sent = ChatServer.sendMessageToUser(formatted, recipient);
         if (!sent) {
             logger.warn("Recipient '{}' not found for private message from '{}'", recipient, username);
             sendMessage("User '" + recipient + "' is not connected.");
+            return;
+        }
+
+        if (!recipient.equals(username)) {
+            sendMessage(formatted);
         }
     }
 
